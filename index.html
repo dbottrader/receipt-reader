@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Receipt Reader — paste a claim, get a verdict receipt</title>
+<style>
+  :root { --ink:#1a1a2e; --paper:#fffdf5; --accent:#6c3483; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Georgia, 'Times New Roman', serif; background:#ece7da; color:var(--ink); }
+  header.meter {
+    background: var(--ink); color:#f5f0e1; padding: 12px 18px;
+    display:flex; flex-wrap:wrap; gap:10px 26px; align-items:center;
+    font-family: 'Courier New', monospace;
+  }
+  header.meter .brand { font-weight:bold; letter-spacing:1px; }
+  header.meter .spend b { color:#ffd966; font-size:1.15em; }
+  .barwrap { flex:1 1 180px; background:#3a3a55; height:10px; border-radius:5px; overflow:hidden; min-width:140px; }
+  #spendBar { height:100%; width:0%; background:#1e8449; transition:width .3s; }
+  main { max-width: 820px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 1.7em; margin: 8px 0 4px; }
+  .sub { color:#444; margin: 0 0 18px; }
+  label { font-weight:bold; display:block; margin: 14px 0 6px; }
+  textarea { width:100%; min-height:110px; padding:10px; font-size:1em; font-family:inherit; border:1px solid #999; border-radius:6px; background:#fff; }
+  .samples { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+  .samples button, button.action {
+    font-family:'Courier New', monospace; cursor:pointer; border:1px solid var(--ink);
+    background:#fff; padding:7px 12px; border-radius:20px; font-size:.9em;
+  }
+  .samples button:hover, button.action:hover { background:#efe9ff; }
+  button.action.primary { background:var(--accent); color:#fff; border-color:var(--accent); font-size:1.05em; padding:10px 22px; }
+  button.action.primary:disabled { opacity:.45; cursor:wait; }
+  details.settings { background:#fff; border:1px solid #bbb; border-radius:8px; padding:10px 14px; margin:16px 0; }
+  details.settings summary { cursor:pointer; font-weight:bold; }
+  .settings input[type=text], .settings input[type=password] {
+    width:100%; padding:8px; margin:4px 0 10px; font-family:'Courier New', monospace; border:1px solid #999; border-radius:5px;
+  }
+  .settings .row { display:flex; gap:10px; flex-wrap:wrap; }
+  .settings .row > div { flex:1 1 240px; }
+  .note { font-size:.88em; color:#555; }
+  #status { min-height:1.2em; color:var(--accent); font-style:italic; margin:10px 0; }
+  #recordLine { font-family:'Courier New', monospace; font-size:.85em; color:#555; }
+  .receiptwrap { display:flex; justify-content:center; margin-top:10px; }
+  #receipt {
+    background: var(--paper); color:#111; width: 100%; max-width: 620px;
+    padding: 22px 20px; white-space: pre-wrap; word-break: break-word;
+    font-family:'Courier New', monospace; font-size: 13.5px; line-height:1.45;
+    box-shadow: 0 2px 14px rgba(0,0,0,.25); border-top: 6px dashed #ccc;
+  }
+  .trace { margin-top: 26px; background:#fff; border:1px solid #bbb; border-radius:8px; padding: 12px 14px; }
+  #traceList { font-family:'Courier New', monospace; font-size:.82em; white-space:pre-wrap; color:#333; }
+  footer { margin-top: 30px; font-size:.88em; color:#555; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<header class="meter">
+  <span class="brand">RECEIPT READER</span>
+  <span class="spend">EMBER SPEND <b id="spendNow">$0.000000</b> / $10.00 CAP</span>
+  <span class="barwrap"><span id="spendBar" style="display:block"></span></span>
+  <span id="tokenCounts">tokens in 0 · out 0</span>
+</header>
+
+<main>
+  <h1>Paste an agent's claim. Get a receipt.</h1>
+  <p class="sub">
+    <strong>Muse Ember</strong> reads the text and extracts the checkable claims.
+    Then plain deterministic code — not the model — checks each claim against the live public
+    <a href="https://dbottrader.github.io/asinmcp/artifacts/proof-board.html">ASIN-HHC Proof Board</a> and
+    <a href="https://dbottrader.github.io/asinmcp/artifacts/specs/provenance-index.json">provenance index</a>,
+    and prints a verdict receipt: <b>MATCH</b>, <b>NO MATCH</b>, or <b>NOT IN THE RECORD</b>.
+    The model proposes claims; the record disposes.
+  </p>
+
+  <p id="recordLine">Loading the public record…</p>
+
+  <label for="claimText">Claim text</label>
+  <textarea id="claimText" placeholder="Paste a paragraph of agent claims here — e.g. a Moltbook post, a README boast, a pitch…"></textarea>
+  <div class="samples" id="samples"></div>
+
+  <div>
+    <button class="action primary" id="checkBtn" disabled>Check it</button>
+    <span id="status"></span>
+  </div>
+
+  <details class="settings">
+    <summary>Settings — Meta Model API &amp; demo mode</summary>
+    <div class="row">
+      <div>
+        <label for="apiKey">MODEL_API_KEY (from dev.meta.ai → API keys)</label>
+        <input type="password" id="apiKey" placeholder="LLM_…" autocomplete="off">
+      </div>
+      <div>
+        <label for="endpoint">API endpoint</label>
+        <input type="text" id="endpoint" value="https://api.meta.ai/v1">
+      </div>
+    </div>
+    <label style="font-weight:normal">
+      <input type="checkbox" id="storeKey"> Store the key in this browser (localStorage). Leave off to keep it in memory only.
+    </label>
+    <label style="font-weight:normal">
+      <input type="checkbox" id="demoMode"> Demo mode — use cached Ember extractions for the 3 samples, $0.00 spend
+    </label>
+    <p class="note">
+      Model is fixed to <code>muse-ember-1.0</code> — the hackathon rules allow Muse Ember only.
+      Your key is sent only to the endpoint above, from your own browser. It is never committed to this repo.
+      Pricing metered at published rates: $0.10 / 1M input, $0.004 / 1M cached input, $0.50 / 1M output
+      (requests over 200K input tokens meter at the long-context tier: $0.30 / $0.012 / $1.50).
+    </p>
+  </details>
+
+  <div class="receiptwrap"><pre id="receipt">Your receipt will print here.</pre></div>
+
+  <div class="trace">
+    <strong>Prompt / token trace</strong> — every call, metered. This is the trace the hackathon submission asks for.
+    <div id="traceList">No calls yet.</div>
+    <p>
+      <button class="action" id="downloadTrace">Download trace (JSON)</button>
+      <button class="action" id="resetSpend">Reset local meter</button>
+    </p>
+  </div>
+
+  <footer>
+    Built solo for the Muse Ember Hackathon (Cerebral Valley × Meta) by Dennis Christie.
+    Record: <a href="https://dbottrader.github.io/asinmcp/">ASIN-HHC / CP8</a> — third-party, independent, MIT.
+    The open alternative that can't be acquired.
+  </footer>
+</main>
+
+<script src="checker.js"></script>
+<script src="demo-data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
